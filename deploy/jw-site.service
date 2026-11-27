@@ -1,0 +1,16 @@
+[Unit]
+Description=课表 Web 服务 (jw-site)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@DIR@
+ExecStart=@PY@ @DIR@/serve.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

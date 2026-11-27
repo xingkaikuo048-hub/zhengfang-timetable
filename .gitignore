@@ -1,0 +1,19 @@
+# 含明文密码，绝不入库
+config.json
+config.local.json
+
+# 抓取结果与生成物
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp

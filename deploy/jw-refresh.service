@@ -1,0 +1,12 @@
+[Unit]
+Description=课表定时刷新（抓取教务并重建页面）
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@DIR@
+ExecStart=/bin/sh -c '@PY@ @DIR@/jw_client.py dump && @PY@ @DIR@/build_site.py'
+TimeoutStartSec=600

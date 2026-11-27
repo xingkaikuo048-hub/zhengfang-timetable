@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f6f8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="课表">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<title>我的课表</title>
+<style>
+:root{
+  --bg:#f5f6f8; --card:#fff; --line:#e9ebf0; --line2:#f1f3f7;
+  --txt:#1a1d24; --txt2:#6b7280; --txt3:#9aa1ac; --accent:#2f6fed;
+  --rowh:52px; --r:8px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-size:14px}
+#app{max-width:520px;margin:0 auto;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+
+header{position:sticky;top:0;z-index:20;background:rgba(245,246,248,.95);
+  backdrop-filter:blur(14px) saturate(180%);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:baseline;gap:10px;padding:11px 15px 6px}
+.bar .ttl{font-size:17px;font-weight:600;letter-spacing:-.2px}
+.bar .sub{font-size:11px;color:var(--txt3);margin-left:auto}
+#rf{margin-left:10px;width:27px;height:27px;flex:0 0 auto;border-radius:50%;
+  border:1px solid var(--line);background:var(--card);color:var(--txt2);
+  font-size:14px;line-height:1;cursor:pointer;padding:0}
+#rf:active{background:#eceef2}
+.wk{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 12px 11px}
+.wk button{border:1px solid var(--line);background:var(--card);color:var(--txt2);
+  width:36px;height:30px;border-radius:9px;font-size:16px;cursor:pointer;line-height:1}
+.wk button:active{background:#eceef2}
+.wk button:disabled{opacity:.35}
+.wk .now{min-width:120px;text-align:center;font-size:15px;font-weight:600}
+.badge{font-size:10px;padding:1.5px 7px;border-radius:20px;background:#e7f0ff;
+  color:var(--accent);font-weight:500;margin-left:6px;vertical-align:2px}
+.badge.off{background:#eff0f3;color:var(--txt3)}
+
+#head{display:grid;grid-template-columns:38px repeat(7,1fr);padding:0 6px}
+#head .pad{padding-bottom:7px}
+#head .dh{text-align:center;padding:5px 0 7px}
+#head .dh .n{font-size:12px;font-weight:600}
+#head .dh .d{font-size:11px;color:var(--txt2);margin-top:1px}
+#head .dh.today .n,#head .dh.today .d{color:var(--accent)}
+
+#body{display:grid;grid-template-columns:38px repeat(7,1fr);
+  grid-auto-rows:var(--rowh);padding:0 6px;position:relative}
+.th{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+  padding-top:3px;color:var(--txt3);font-size:8px;line-height:1.25}
+.th b{font-size:12px;font-weight:500;color:var(--txt2);display:block;margin-bottom:0}
+.th .te{opacity:.7}
+.cell{border-top:1px dashed var(--line2);border-left:1px solid var(--line)}
+.cell.d1{border-left:1px solid var(--line)}
+
+.blk{border-radius:var(--r);padding:3px 4px;overflow:hidden;color:#fff;
+  cursor:pointer;margin:1.5px 1px;box-shadow:0 1px 2px rgba(20,30,60,.07);
+  display:flex;flex-direction:column;z-index:5;gap:1px}
+.blk .cn{font-weight:600;font-size:10px;line-height:1.2;word-break:break-all;
+  display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.blk .rm{margin-top:auto;font-size:8px;line-height:1.15;opacity:.9;
+  word-break:break-all;display:-webkit-box;-webkit-line-clamp:3;
+  -webkit-box-orient:vertical;overflow:hidden}
+.blk:active{transform:scale(.97);transition:transform .1s}
+
+.empty{padding:70px 24px;text-align:center;color:var(--txt3);font-size:13px}
+
+.mask{position:fixed;inset:0;background:rgba(12,18,32,.34);opacity:0;
+  pointer-events:none;transition:opacity .24s;z-index:50}
+.mask.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;background:var(--card);
+  border-radius:18px 18px 0 0;padding:18px 20px calc(26px + env(safe-area-inset-bottom));
+  box-shadow:0 -8px 40px rgba(10,20,40,.18);transform:translateY(115%);
+  transition:transform .26s cubic-bezier(.2,.8,.2,1);z-index:60;
+  max-width:520px;margin:0 auto}
+.sheet.on{transform:translateY(0)}
+.sheet h3{margin:0 0 14px;font-size:16px;font-weight:600}
+.sheet dl{margin:0;display:grid;grid-template-columns:52px 1fr;gap:10px 14px;font-size:13px}
+.sheet dt{color:var(--txt3)}
+.sheet dd{margin:0;line-height:1.5}
+
+@media (max-width:360px){ :root{--rowh:44px} .blk .cn{font-size:10px} }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="bar">
+      <div class="ttl">我的课表</div>
+      <div class="sub" id="termLabel"></div>
+      <button id="rf" aria-label="刷新">↻</button>
+    </div>
+    <div class="wk">
+      <button id="prev" aria-label="上一周">‹</button>
+      <div class="now"><span id="wkLabel">第 1 周</span><span class="badge" id="wkBadge">本周</span></div>
+      <button id="next" aria-label="下一周">›</button>
+    </div>
+    <div id="head"></div>
+  </header>
+  <div id="body"></div>
+</div>
+
+<div class="mask" id="mask"></div>
+<div class="sheet" id="sheet">
+  <h3 id="sName"></h3>
+  <dl>
+    <dt>教室</dt><dd id="sRoom"></dd>
+    <dt>教师</dt><dd id="sTeacher"></dd>
+    <dt>时间</dt><dd id="sTime"></dd>
+    <dt>周次</dt><dd id="sWeeks"></dd>
+  </dl>
+</div>
+
+<script id="app-data" type="application/json">
+{
+  "term": {"start": "2026-09-07", "weeks": 20, "name": "2026-2027 学年第一学期"},
+  "periods": [["8:00","8:45"],["8:50","9:35"],["10:00","10:45"],["10:50","11:35"],["13:30","14:15"],["14:20","15:05"],["15:30","16:15"],["16:20","17:05"],["18:00","18:45"],["18:50","19:35"],["20:00","20:45"],["20:50","21:35"]],
+  "courses": [
+    {"name":"电工技术实验","room":"第二实验楼-204","teacher":"","day":1,"start":1,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"工程热力学(B)","room":"知行楼-A402","teacher":"","day":2,"start":1,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"大学物理理实","room":"第一实验楼-A204","teacher":"","day":3,"start":1,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"电工电子技术(A)","room":"思源楼-310","teacher":"","day":5,"start":1,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"计算机基础实验(3)","room":"计算机基础实验室-3","teacher":"","day":1,"start":3,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"概率论与数理统计","room":"思源楼-301","teacher":"","day":3,"start":3,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"职业发展与就业指导Ⅱ","room":"思源楼-235","teacher":"","day":4,"start":3,"span":2,"weeks":[2,4,6,8,10,12,14,16]},
+    {"name":"大学物理Ⅱ(A)","room":"思源楼-107-智慧教室","teacher":"","day":1,"start":5,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"大学物理Ⅱ(A)","room":"思源楼-107-智慧教室","teacher":"","day":3,"start":5,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"理论力学","room":"思源楼-307","teacher":"","day":5,"start":5,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"概率论与数理统计","room":"思源楼-301","teacher":"","day":1,"start":7,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"计算机基础实验(2)","room":"计算机基础实验室-2","teacher":"","day":2,"start":7,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"理论力学","room":"思源楼-407","teacher":"","day":3,"start":7,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"电工电子技术(A)","room":"思源楼-231","teacher":"","day":3,"start":9,"span":2,"weeks":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]},
+    {"name":"形势与政策Ⅲ","room":"思源楼-131","teacher":"","day":4,"start":9,"span":2,"weeks":[11]},
+    {"name":"形势与政策Ⅲ","room":"思源楼-433","teacher":"","day":1,"start":11,"span":2,"weeks":[11]}
+  ]
+}
+</script>
+
+<script>
+(function(){
+  var DATA = JSON.parse(document.getElementById('app-data').textContent);
+  var PALETTE = ['#7aa7e8','#e8907a','#b5c95e','#6cb37a','#e8a45e','#d97a9e',
+                 '#5fb8b0','#9b7fd4','#e0796f','#7fbf5f','#58a8d8','#c48bbf'];
+  var DAY = ['周一','周二','周三','周四','周五','周六','周日'];
+  var NP = (DATA.periods || []).length || 12;
+  var termStart = parseDate(DATA.term.start);
+  var totalWeeks = DATA.term.weeks || 20;
+  var cur = currentWeek();
+
+  function parseDate(s){ var a = s.split('-').map(Number); return new Date(a[0], a[1]-1, a[2]); }
+  function addDays(dt, n){ var r = new Date(dt.getTime()); r.setDate(r.getDate()+n); return r; }
+  function mondayOf(dt){ var d = new Date(dt.getTime()); return addDays(d, -((d.getDay()+6)%7)); }
+  function currentWeek(){
+    var now = new Date(); now.setHours(0,0,0,0);
+    var diff = Math.round((mondayOf(now) - mondayOf(termStart)) / 6048e5);
+    return Math.min(Math.max(diff+1, 1), totalWeeks);
+  }
+  function colorOf(name){
+    var h = 0;
+    for (var i=0;i<name.length;i++) h = (h*31 + name.charCodeAt(i)) >>> 0;
+    return PALETTE[h % PALETTE.length];
+  }
+  function esc(s){
+    return String(s==null?'':s).replace(/[&<>"]/g, function(m){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m];
+    });
+  }
+  function weeksText(ws){
+    if (!ws || !ws.length) return '—';
+    var out = [], s = ws[0], prev = ws[0];
+    for (var i=1;i<ws.length;i++){
+      if (ws[i] === prev+1){ prev = ws[i]; continue; }
+      out.push(s===prev ? s : s+'-'+prev); s = prev = ws[i];
+    }
+    out.push(s===prev ? s : s+'-'+prev);
+    return out.join(', ') + ' 周';
+  }
+
+  function render(){
+    var thisWeek = currentWeek();
+    document.getElementById('wkLabel').textContent = '第 ' + cur + ' 周';
+    var b = document.getElementById('wkBadge');
+    b.textContent = cur === thisWeek ? '本周' : '非本周';
+    b.className = 'badge' + (cur === thisWeek ? '' : ' off');
+    document.getElementById('prev').disabled = (cur <= 1);
+    document.getElementById('next').disabled = (cur >= totalWeeks);
+
+    var mon = addDays(mondayOf(termStart), (cur-1)*7);
+    var sun = addDays(mon, 6);
+    document.getElementById('termLabel').textContent =
+      (mon.getMonth()+1)+'/'+mon.getDate()+' - '+(sun.getMonth()+1)+'/'+sun.getDate();
+
+    var today = new Date(); today.setHours(0,0,0,0);
+    var head = '<div class="pad"></div>';
+    for (var d=1; d<=7; d++){
+      var dt = addDays(mon, d-1);
+      var isToday = dt.getTime() === today.getTime();
+      head += '<div class="dh'+(isToday?' today':'')+'"><div class="n">'+DAY[d-1]+'</div>'
+            + '<div class="d">'+(dt.getMonth()+1)+'/'+dt.getDate()+'</div></div>';
+    }
+    document.getElementById('head').innerHTML = head;
+
+    var body = document.getElementById('body');
+    var html = '';
+    for (var p=1; p<=NP; p++){
+      var per = DATA.periods[p-1];
+      var ps = Array.isArray(per) ? per[0] : per;
+      var pe = Array.isArray(per) ? per[1] : '';
+      html += '<div class="th"><b>'+p+'</b><span>'+ps+'</span>'
+            + (pe ? '<span class="te">'+pe+'</span>' : '') + '</div>';
+      for (var d2=1; d2<=7; d2++){
+        html += '<div class="cell'+(d2===1?' d1':'')+'" style="grid-row:'+p+';grid-column:'+(d2+1)+'"></div>';
+      }
+    }
+
+    var list = DATA.courses.filter(function(c){ return c.weeks.indexOf(cur) >= 0; });
+    list.forEach(function(c){
+      html += '<div class="blk" data-i="'+DATA.courses.indexOf(c)+'" '
+            + 'style="grid-row:'+c.start+' / span '+c.span+';grid-column:'+(c.day+1)
+            + ';background:'+colorOf(c.name)+'">'
+            + '<div class="cn">'+esc(c.name)+'</div>'
+            + '<div class="rm">'+esc(c.room)+'</div></div>';
+    });
+    body.innerHTML = html;
+
+    if (!list.length){
+      body.innerHTML += '<div class="empty" style="grid-column:1 / -1;grid-row:1 / span '+NP+'">'
+        + '本周没有课程</div>';
+    }
+  }
+
+  function openSheet(c){
+    document.getElementById('sName').textContent = c.name;
+    document.getElementById('sRoom').textContent = c.room || '—';
+    document.getElementById('sTeacher').textContent = c.teacher || '—';
+    var p = DATA.periods;
+    var p0 = p[c.start-1], p1 = p[c.start+c.span-1];
+    var t0 = Array.isArray(p0) ? p0[0] : p0;
+    var t1 = Array.isArray(p1) ? p1[1] : p1;
+    document.getElementById('sTime').textContent =
+      DAY[c.day-1] + ' 第 ' + c.start + '-' + (c.start+c.span-1) + ' 节　'
+      + (t0||'') + ' - ' + (t1||'');
+    document.getElementById('sWeeks').textContent = weeksText(c.weeks);
+    document.getElementById('sheet').classList.add('on');
+    document.getElementById('mask').classList.add('on');
+  }
+  function closeSheet(){
+    document.getElementById('sheet').classList.remove('on');
+    document.getElementById('mask').classList.remove('on');
+  }
+
+  document.getElementById('body').addEventListener('click', function(e){
+    var el = e.target.closest ? e.target.closest('.blk') : null;
+    if (!el) return;
+    openSheet(DATA.courses[+el.dataset.i]);
+  });
+  document.getElementById('mask').addEventListener('click', closeSheet);
+
+  var rf = document.getElementById('rf');
+  rf.addEventListener('click', function(){
+    var old = rf.textContent;
+    rf.textContent = '·';
+    rf.disabled = true;
+    fetch('/refresh').then(function(r){ return r.json(); }).then(function(j){
+      rf.textContent = old; rf.disabled = false;
+      if (j.ok) { location.reload(); }
+      else { alert(j.msg || '刷新失败'); }
+    }).catch(function(){
+      rf.textContent = old; rf.disabled = false;
+      alert('本地打开无法刷新，需要通过网址访问');
+    });
+  });
+  document.getElementById('prev').addEventListener('click', function(){ if (cur>1){cur--;render();} });
+  document.getElementById('next').addEventListener('click', function(){ if (cur<totalWeeks){cur++;render();} });
+
+  var sx=0, sy=0, tracking=false;
+  document.addEventListener('touchstart', function(e){
+    if (e.touches.length!==1) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; tracking = true;
+  }, {passive:true});
+  document.addEventListener('touchend', function(e){
+    if (!tracking) return; tracking = false;
+    var t = e.changedTouches[0], dx = t.clientX-sx, dy = t.clientY-sy;
+    if (Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.6){
+      if (dx<0 && cur<totalWeeks){ cur++; render(); }
+      if (dx>0 && cur>1){ cur--; render(); }
+    }
+  }, {passive:true});
+
+  render();
+  window.__DATA__ = DATA;
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('/sw.js').catch(function(){});
+  }
+})();
+</script>
+</body>
+</html>

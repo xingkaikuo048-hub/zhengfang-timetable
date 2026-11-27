@@ -1,0 +1,13 @@
+[Unit]
+Description=每天定时刷新课表（凌晨执行，避开使用时段）
+
+[Timer]
+# 正方开了单点登录，自动登录会把正在使用教务的人踢下线，
+# 所以只在凌晨跑一次，其余靠网页上的 ↻ 按钮手动刷新。
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=120
+Unit=jw-refresh.service
+
+[Install]
+WantedBy=timers.target

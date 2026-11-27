@@ -1,0 +1,17 @@
+[Unit]
+Description=Cloudflare Tunnel for 课表 (jw-site)
+After=network-online.target jw-site.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+# 国内网络下 api.trycloudflare.com 的部分 Anycast IP 不可达，
+# 强制走 http2 + IPv4 通常能连上；连不上见 README 的「隧道」一节。
+ExecStart=/usr/bin/cloudflared tunnel --url http://127.0.0.1:@PORT@ --protocol http2 --edge-ip-version 4 --no-autoupdate
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

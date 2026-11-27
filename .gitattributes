@@ -1,0 +1,11 @@
+# 统一按 LF 存盘，避免 Windows 下 checkout 出来把 .sh / .service 弄坏
+* text=auto eol=lf
+
+*.sh    text eol=lf
+*.py    text eol=lf
+*.service text eol=lf
+*.timer   text eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
