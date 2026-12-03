@@ -2,6 +2,13 @@
 config.json
 config.local.json
 
+# 隧道令牌，绝不入库
+tunnel.env
+ngrok.env
+
+# 由 deploy/ngrok.yml 生成到根目录的副本
+/ngrok.yml
+
 # 抓取结果与生成物
 data/
 

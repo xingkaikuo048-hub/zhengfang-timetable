@@ -99,7 +99,7 @@ python3 serve.py               # 起服务，浏览器打开 http://127.0.0.1:80
 
 ## 公网访问
 
-`serve.py` 只监听 `127.0.0.1`，**不要**改成 `0.0.0.0` 直接裸奔到公网。挑一种隧道：
+`serve.py` 默认只监听 `127.0.0.1`（可用 `config.json` 的 `server.bind` 改），**不要**为了图省事改成 `0.0.0.0` 直接裸奔到公网。挑一种隧道：
 
 ### Cloudflare Tunnel（免费、自带 HTTPS，PWA 需要 HTTPS）
 
@@ -114,9 +114,79 @@ sudo apt update && sudo apt install -y cloudflared
 sudo journalctl -u jw-tunnel -n 40 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com'
 ```
 
-**快速隧道（`--url`）的地址每次重启都会变**，而且域名不固定。想长期用就去 Cloudflare 绑个自己的域名，改成命名隧道（named tunnel），地址就固定了。
+**快速隧道（`--url`）的地址每次重启都会变**，而且域名不固定。想长期用就去 Cloudflare 绑个自己的域名，改成命名隧道（named tunnel），地址就固定了——见下一节。
 
 国内网络下 `api.trycloudflare.com` 常连不上，先按 README 末尾的「隧道排障」试。
+
+### 固定域名（Cloudflare 命名隧道）
+
+需要两样东西：**一个托管在 Cloudflare 的域名**、**一个 Cloudflare 账号**（免费版够用）。
+
+**1. 在控制台建隧道（不用在机器上登录浏览器）**
+
+Zero Trust → Networks → Tunnels → Create a tunnel → 选 `Cloudflared` → 起个名字（如 `kebiao`）
+→ 复制那串 `TUNNEL_TOKEN`。
+再进这条隧道的 **Public Hostname** → Add：`Subdomain=kebiao`、`Domain=你的域名`、
+`Service=HTTP`、`URL=localhost:8080`。保存后 DNS 的 CNAME 会自动建好。
+
+**2. 把令牌写到主机上**
+
+```bash
+./deploy/setup-named-tunnel.sh <TUNNEL_TOKEN> kebiao.你的域名
+# 会写入 tunnel.env（600）并把域名记进 config.json 的 domain 字段
+```
+
+**3. 换成命名隧道**
+
+```bash
+./deploy/install.sh --named
+sudo systemctl status jw-tunnel-named --no-pager
+curl -I https://kebiao.你的域名/
+```
+
+命名隧道的地址**重启不变**，也不需要 `api.trycloudflare.com` 那套登录接口，比快速隧道稳。
+`install.sh` 会自动停用旧的 `jw-tunnel.service` 吗？不会——切换前先 `sudo systemctl disable --now jw-tunnel.service`。
+
+> 只想让**校园内网**里的设备访问、不要公网入口？把 `server.bind` 改成 `0.0.0.0`，
+> 再在路由器上给这台机器做 DHCP 静态绑定（按 MAC 固定 IP），内网直接访问 `http://固定IP:8080`。
+> 想要"名字"而不是 IP，则需要一条指向内网地址的 DNS 记录（公网 DNS 解析到私有 IP 只在同一内网生效）。
+
+### 固定域名（ngrok，免费、不用买域名）
+
+Cloudflare 命名隧道必须有域名；ngrok 免费账号**自带 1 个固定开发域名**，注册即可用。
+
+```bash
+# 1) 装 ngrok
+curl -sSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc | sudo tee /etc/apt/trusted.gpg.d/ngrok.asc >/dev/null
+echo "deb https://ngrok-agent.s3.amazonaws.com buster main" | sudo tee /etc/apt/sources.list.d/ngrok.list
+sudo apt update && sudo apt install -y ngrok
+
+# 2) 写令牌和域名（控制台 Get Started 取 authtoken；Domains 页取固定域名）
+./deploy/setup-ngrok.sh <AUTHTOKEN> <你的固定域名>
+
+# 3) 装成服务
+./deploy/install.sh --ngrok
+sudo journalctl -u jw-tunnel-ngrok -n 30 --no-pager
+```
+
+配置文件是 `deploy/ngrok.yml`（`setup-ngrok.sh` 会拷到项目根目录并按 `config.json` 的端口修正），关键项：
+
+| 配置 | 值 | 说明 |
+|---|---|---|
+| `tunnels.kebiao.proto` | `http` | ngrok 侧自动提供 HTTPS 证书 |
+| `tunnels.kebiao.addr` | `127.0.0.1:8080` | 必须与 `config.json` 的 `server.port` 一致；`serve.py` 只监听回环 |
+| `tunnels.kebiao.domain` | `${NGROK_DOMAIN}` | 占位符，来自 `ngrok.env`，不写进版本库 |
+| `agent.authtoken` | `${NGROK_AUTHTOKEN}` | 同上 |
+| `schemes` | `https` | PWA 需要 HTTPS |
+
+启动成功后日志里是这样一行（这就是公网地址的格式）：
+
+```
+Forwarding   https://<你的固定域名>/ -> http://127.0.0.1:8080
+```
+
+**免费版的三个限制**：出口流量 1 GB/月、请求 2 万次/月、访客首次访问会看到一个中间警告页（要点一下）。
+课表页每次约 20 KB，正常刷完全够用；但警告页会挡在 PWA 首次安装前面。
 
 ### 其他方案
 

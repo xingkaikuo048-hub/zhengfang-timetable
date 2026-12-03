@@ -5,7 +5,7 @@
     GET /refresh   重新从教务抓取并重建页面（默认 5 分钟内不重复抓）
     GET /healthz   健康检查
 
-只监听 127.0.0.1，对外由 cloudflared / nginx / frp 之类的隧道转发。
+只监听 127.0.0.1（可用 config.json 的 server.bind 改），对外由 cloudflared / nginx / frp 之类的隧道转发。
 """
 import json
 import subprocess
@@ -32,6 +32,7 @@ STATIC = {
 CFG = load_config()
 PORT = int(CFG["server"].get("port") or 8080)
 MIN_INTERVAL = int(CFG["server"].get("min_refresh_interval") or 300)
+BIND = str(CFG["server"].get("bind") or "127.0.0.1")
 
 _lock = threading.Lock()
 _state = {"ts": 0.0, "ok": None, "msg": ""}
@@ -125,8 +126,14 @@ def main():
     if not SITE_OUT.exists():
         print("data/site.html 不存在，先构建一次 ...")
         print(build(force=True)[1])
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"listening on 127.0.0.1:{PORT}")
+    if BIND not in ("127.0.0.1", "::1", "localhost"):
+        print(
+            f"[warn] 监听 {BIND}:{PORT}，同一网络内的其他设备可直接访问（课表含个人信息）",
+            file=sys.stderr,
+        )
+    srv = ThreadingHTTPServer((BIND, PORT), Handler)
+    domain = CFG.get("domain") or ""
+    print(f"listening on {BIND}:{PORT}" + (f"  (域名: {domain})" if domain else ""))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

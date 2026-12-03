@@ -1,0 +1,17 @@
+[Unit]
+Description=Cloudflare 命名隧道（固定域名 jw-site）
+After=network-online.target jw-site.service
+Wants=network-online.target jw-site.service
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+# 令牌文件由 deploy/setup-named-tunnel.sh 生成，内容形如 TUNNEL_TOKEN=xxxx，权限 600
+EnvironmentFile=@DIR@/tunnel.env
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

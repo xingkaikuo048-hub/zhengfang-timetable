@@ -1,0 +1,47 @@
+# ngrok v3 配置模板（固定域名隧道）
+#
+# ★★★ 这是模板，不要直接拿去跑 ★★★
+#
+# ngrok 3.x **不做 ${VAR} 环境变量替换**。把下面的 ${} 原样交给 ngrok，
+# 它会把占位符当字符串送去认证，报这两个错：
+#     ERR_NGROK_105  授权令牌格式不正确
+#     ERR_NGROK_9034 Malformed URL ... ${NGROK_DOMAIN}
+# 而且 `ngrok config check` 只校验 YAML 语法，会给出 "Valid" 的假阳性，
+# 别用 config check 判断这份文件能不能真的跑起来。
+#
+# 正确做法：由 deploy/setup-ngrok.sh 把 ${...} 渲染成真实值，
+#          生成项目根目录的 ngrok.yml（chmod 600，已 gitignore），
+#          systemd 单元 deploy/jw-tunnel-ngrok.service 跑的是那一份：
+#             ngrok start --all --config <项目目录>/ngrok.yml --log stdout
+#
+# 用法：
+#   ./deploy/setup-ngrok.sh <AUTHTOKEN> <固定域名>
+#
+# 两个占位符的来源：
+#   ${NGROK_AUTHTOKEN}  控制台 Get Started → Your authtoken（49 位）
+#   ${NGROK_DOMAIN}     控制台 Domains → 免费账号分配的那一个
+#                       形如 xxx-yyy.ngrok-free.app / .dev（不要带 https:// 和末尾斜杠）
+#
+# 转发目标固定写 127.0.0.1:<端口>：serve.py 默认只监听回环，
+# 端口取自 config.json 的 server.port（setup 脚本会自动改写 addr 那行）。
+# 只监听回环，所以不用给防火墙开端口，也不要改成 0.0.0.0。
+
+version: "3"
+
+agent:
+  authtoken: ${NGROK_AUTHTOKEN}
+  # 日志只写 stdout，交给 journald 收；web 检查界面（4040）按需再开
+  log_level: info
+  log_format: logfmt
+
+tunnels:
+  kebiao:                      # 隧道名，可自定义；systemd 里用 --all 会启动全部
+    proto: http                 # 协议：http（ngrok 侧自动提供 HTTPS 证书）
+    addr: 127.0.0.1:8080        # ← 本地服务监听地址:端口，setup 脚本按 config.json 改写
+    domain: ${NGROK_DOMAIN}     # ← 固定公网域名（免费账号分配的那一个）
+    schemes:
+      - https                   # 只对外提供 https；PWA 必须 https
+    # 免费版会给浏览器访问插一个中间警告页（"You are about to visit ..."），
+    # 这是账号级别限制，配置里关不掉。程序化访问带上
+    #     -H "ngrok-skip-browser-warning: true"
+    # 就能直接拿到真实页面。

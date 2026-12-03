@@ -31,9 +31,11 @@ DEFAULTS = {
     "base_url": "",
     "username": "",
     "password": "",
+    "domain": "",
     "term": {"start": "", "weeks": 20},
     "periods": DEFAULT_PERIODS,
-    "server": {"port": 8080, "min_refresh_interval": 300},
+    # bind = 监听地址。默认只监听本机（安全）；要让内网设备直接访问改成 0.0.0.0
+    "server": {"port": 8080, "min_refresh_interval": 300, "bind": "127.0.0.1"},
 }
 
 

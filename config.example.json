@@ -26,9 +26,13 @@
     ["20:50", "21:35"]
   ],
 
-  "_server": "port = 本地 HTTP 端口；min_refresh_interval = 两次自动抓取之间的最小间隔（秒）",
+  "_domain": "固定域名（可选）。用 Cloudflare 命名隧道时填，例如 kb.example.com；留空则用临时隧道",
+  "domain": "",
+
+  "_server": "port = 本地 HTTP 端口；bind = 监听地址（默认 127.0.0.1，仅本机；填 0.0.0.0 则内网可直接访问）；min_refresh_interval = 两次自动抓取之间的最小间隔（秒）",
   "server": {
     "port": 8080,
+    "bind": "127.0.0.1",
     "min_refresh_interval": 300
   }
 }
