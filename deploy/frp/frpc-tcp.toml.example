@@ -1,0 +1,28 @@
+# frp 客户端配置 · TCP 模式（课表机 → 境内 VPS 中转，直接用 IP:端口访问）
+#
+# ★ 这是模板。由 deploy/setup-frp.sh 渲染真实值生成项目根目录的 frpc.toml。
+#   frp 不做 ${VAR} 替换，必须把真实值写进文件（渲染后 chmod 600）。
+#
+# ★ 适用场景：没有域名，或域名暂时无法备案。
+#   代价：只能 http://VPS_IP:remotePort 访问，没有 HTTPS，
+#         PWA 无法安装（Service Worker 要求 https 或 localhost）。
+#   能拿到域名时请改用 HTTP 模式（frpc-http.toml.example）。
+#
+# ★ 中转节点必须位于境内，serverAddr 填国内 VPS 的公网 IP。
+
+serverAddr = "REPLACE_WITH_DOMESTIC_VPS_IP"
+serverPort = 7000
+
+auth.method = "token"
+auth.token = "REPLACE_WITH_LONG_RANDOM_TOKEN"
+
+transport.heartbeatInterval = 10
+transport.heartbeatTimeout = 90
+
+[[proxies]]
+name = "kebiao-tcp"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 8080
+# VPS 上对外暴露的端口；需在 frps.toml 的 allowPorts 范围内，且安全组放行
+remotePort = 18080

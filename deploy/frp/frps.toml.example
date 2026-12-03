@@ -1,0 +1,31 @@
+# frp 服务端配置参考（部署在境内 VPS 上，不在课表机上）
+#
+# 只作参考/留档，本项目不需要它也能跑（课表机只跑 frpc）。
+# 放到 VPS 的 /etc/frp/frps.toml，用 systemd 或 `frps -c /etc/frp/frps.toml` 启动。
+#
+# ★ 前置：这台 VPS 必须位于境内。这是整个方案唯一的中转节点，
+#   选它就是为了不经过任何境外服务器。
+# ★ 安全组/防火墙放行：7000/tcp（控制连接）、vhostHTTPPort（如 8080）、
+#   若由 Caddy/Nginx 终止 TLS，则放行 80/443，8080 只监听 127.0.0.1。
+
+bindAddr = "0.0.0.0"
+bindPort = 7000
+
+auth.method = "token"
+# 与客户端 frpc.toml 的 auth.token 完全一致，建议 openssl rand -hex 32 生成
+auth.token = "REPLACE_WITH_LONG_RANDOM_TOKEN"
+
+# HTTP 类型隧道用这个端口接收外部请求（再由 Caddy/Nginx 反代到它做 HTTPS）
+vhostHTTPPort = 8080
+# 若 VPS 上直接由 frps 提供 HTTPS（需自备证书）
+# vhostHTTPSPort = 8443
+
+# 允许的端口范围，防止客户端把任意内网端口暴露出去
+allowPorts = [
+  { start = 18080, end = 18100 }
+]
+
+# 日志
+log.to = "/var/log/frp/frps.log"
+log.level = "info"
+log.maxDays = 14

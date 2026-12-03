@@ -5,9 +5,13 @@ config.local.json
 # 隧道令牌，绝不入库
 tunnel.env
 ngrok.env
+frp.env
 
 # 由 deploy/ngrok.yml 生成到根目录的副本
 /ngrok.yml
+
+# 由 deploy/setup-frp.sh 渲染生成，含 frp auth.token
+/frpc.toml
 
 # 抓取结果与生成物
 data/

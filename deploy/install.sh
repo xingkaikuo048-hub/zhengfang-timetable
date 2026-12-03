@@ -1,22 +1,36 @@
 #!/usr/bin/env bash
 # 一键把课表服务装成 systemd 服务（Linux，需要 sudo）。
 #
-#   ./deploy/install.sh            # 装 jw-site + jw-refresh.timer（不开隧道）
-#   ./deploy/install.sh --tunnel   # 额外装 cloudflared 临时隧道（地址每次重启都变）
-#   ./deploy/install.sh --named    # 额外装 cloudflared 命名隧道（固定域名，需先跑 setup-named-tunnel.sh）
-#   ./deploy/install.sh --ngrok    # 额外装 ngrok 固定域名隧道（需先跑 setup-ngrok.sh）
+#   ./deploy/install.sh          # 装 jw-site + jw-refresh.timer（不开隧道，纯内网）
+#   ./deploy/install.sh --frp    # 额外装 frp 境内中转隧道（需先跑 setup-frp.sh）
 #
-# 脚本会把 .service 模板里的 @USER@ @GROUP@ @DIR@ @PY@ @PORT@ 替换成本机实际值。
+# 已停用的境外隧道方案（中转节点在境外，不再支持）：
+#   --tunnel  cloudflared 临时隧道（Cloudflare 边缘）
+#   --named   cloudflared 命名隧道（Cloudflare 边缘）
+#   --ngrok   ngrok 固定域名（ngrok 边缘 / AWS）
+#   传入这些参数会直接报错退出。改用 --frp，或不开隧道只在内网访问。
+#
+# 无论用哪个参数，脚本都会顺带停用已存在的境外隧道单元。
+#
+# 脚本会把 .service 模板里的 @USER@ @GROUP@ @DIR@ @PY@ @PORT@ @FRPC@ 替换成本机实际值。
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WITH_TUNNEL=0
-NAMED=0
-NGROK=0
+FRP=0
 case "${1:-}" in
-  --tunnel) WITH_TUNNEL=1 ;;
-  --named)  WITH_TUNNEL=1; NAMED=1 ;;
-  --ngrok)  NGROK=1 ;;
+  --frp) FRP=1 ;;
+  --tunnel|--named|--ngrok)
+    echo "已停用：$1 依赖境外中转节点（Cloudflare / ngrok），本方案不再支持。" >&2
+    echo "改用：./deploy/install.sh --frp    （境内 VPS 中转，见 deploy/frp/README-frp.md）" >&2
+    echo "或：  ./deploy/install.sh          （不开隧道，仅内网访问）" >&2
+    exit 1
+    ;;
+  "") ;;
+  *)
+    echo "未知参数：$1" >&2
+    echo "用法：$0 [--frp]" >&2
+    exit 1
+    ;;
 esac
 
 if [[ ! -f "$DIR/config.json" ]]; then
@@ -29,6 +43,7 @@ PORT="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('serv
 USER_NAME="$(id -un)"
 GROUP_NAME="$(id -gn)"
 UNIT_DIR=/etc/systemd/system
+FRPC="$(command -v frpc || echo /usr/local/bin/frpc)"
 
 render() {  # render <模板> <目标>
   sed -e "s|@USER@|$USER_NAME|g" \
@@ -36,6 +51,7 @@ render() {  # render <模板> <目标>
       -e "s|@DIR@|$DIR|g" \
       -e "s|@PY@|$PY|g" \
       -e "s|@PORT@|$PORT|g" \
+      -e "s|@FRPC@|$FRPC|g" \
       "$1" | sudo tee "$2" >/dev/null
 }
 
@@ -44,44 +60,42 @@ render "$DIR/deploy/jw-refresh.service" "$UNIT_DIR/jw-refresh.service"
 render "$DIR/deploy/jw-refresh.timer"   "$UNIT_DIR/jw-refresh.timer"
 
 TUNNEL_UNIT=""
-if (( NGROK )); then
-  if ! command -v ngrok >/dev/null; then
-    echo "没装 ngrok，装法见 README 的「固定域名（ngrok）」一节" >&2
+if (( FRP )); then
+  if [[ ! -x "$FRPC" ]]; then
+    echo "没装 frpc（找不到 $FRPC）。获取方式见 deploy/frp/README-frp.md" >&2
     exit 1
   fi
-  if [[ ! -s "$DIR/ngrok.env" ]] || ! grep -q '^NGROK_AUTHTOKEN=' "$DIR/ngrok.env"; then
-    echo "缺少 $DIR/ngrok.env（应含 NGROK_AUTHTOKEN / NGROK_DOMAIN），先执行 deploy/setup-ngrok.sh" >&2
+  if [[ ! -s "$DIR/frpc.toml" ]]; then
+    echo "缺少 $DIR/frpc.toml，先执行：./deploy/setup-frp.sh <VPS_IP> <TOKEN> [域名]" >&2
     exit 1
   fi
-  [[ -f "$DIR/ngrok.yml" ]] || cp "$DIR/deploy/ngrok.yml" "$DIR/ngrok.yml"
-  chmod 600 "$DIR/ngrok.env" || true
-  TUNNEL_UNIT=jw-tunnel-ngrok.service
-  render "$DIR/deploy/jw-tunnel-ngrok.service" "$UNIT_DIR/$TUNNEL_UNIT"
-elif (( WITH_TUNNEL )); then
-  if ! command -v cloudflared >/dev/null; then
-    echo "没装 cloudflared，装法见 README 的「公网访问」一节" >&2
+  # 防呆：确保配置里没有残留占位符，否则 frpc 会带着假地址启动
+  if grep -qE '^\s*(serverAddr|auth\.token).*REPLACE_WITH' "$DIR/frpc.toml"; then
+    echo "$DIR/frpc.toml 里还有 REPLACE_WITH 占位符，先跑 ./deploy/setup-frp.sh 渲染" >&2
     exit 1
   fi
-  if (( NAMED )); then
-    if [[ ! -s "$DIR/tunnel.env" ]] || ! grep -q '^TUNNEL_TOKEN=' "$DIR/tunnel.env"; then
-      echo "缺少 $DIR/tunnel.env（应含 TUNNEL_TOKEN=...），先执行 deploy/setup-named-tunnel.sh" >&2
-      exit 1
-    fi
-    chmod 600 "$DIR/tunnel.env" || true
-    TUNNEL_UNIT=jw-tunnel-named.service
-    render "$DIR/deploy/jw-tunnel-named.service" "$UNIT_DIR/$TUNNEL_UNIT"
-  else
-    TUNNEL_UNIT=jw-tunnel.service
-    render "$DIR/deploy/jw-tunnel.service" "$UNIT_DIR/$TUNNEL_UNIT"
-  fi
+  chmod 600 "$DIR/frpc.toml" || true
+  TUNNEL_UNIT=jw-tunnel-frp.service
+  render "$DIR/deploy/jw-tunnel-frp.service" "$UNIT_DIR/$TUNNEL_UNIT"
 fi
 
 chmod 600 "$DIR/config.json" || true
 sudo systemctl daemon-reload
 sudo systemctl enable --now jw-site.service jw-refresh.timer
+
+# 境外中转节点一律停用（Cloudflare / ngrok）。这是无条件的：
+# 即使本次没装隧道，也不允许系统里留着正在跑的境外隧道。
+for u in jw-tunnel.service jw-tunnel-named.service jw-tunnel-ngrok.service; do
+  if [[ -f "$UNIT_DIR/$u" ]]; then
+    if systemctl is-enabled --quiet "$u" 2>/dev/null || systemctl is-active --quiet "$u" 2>/dev/null; then
+      echo "停用境外隧道：$u"
+      sudo systemctl disable --now "$u" || true
+    fi
+  fi
+done
+
 if [[ -n "$TUNNEL_UNIT" ]]; then
-  # 只允许一个隧道在跑，否则免费版固定域名会互相顶掉
-  for u in jw-tunnel.service jw-tunnel-named.service jw-tunnel-ngrok.service; do
+  for u in jw-tunnel.service jw-tunnel-named.service jw-tunnel-ngrok.service jw-tunnel-frp.service; do
     if [[ "$u" != "$TUNNEL_UNIT" && -f "$UNIT_DIR/$u" ]]; then
       echo "停用旧隧道：$u"
       sudo systemctl disable --now "$u" || true
@@ -92,12 +106,18 @@ fi
 
 echo
 echo "本地地址 : http://127.0.0.1:$PORT"
-if [[ -n "$TUNNEL_UNIT" ]]; then
-  if [[ "$TUNNEL_UNIT" == "jw-tunnel.service" ]]; then
-    echo "隧道地址 : sudo journalctl -u jw-tunnel -n 40 | grep -o 'https://[a-z0-9-]*\\.trycloudflare\\.com'"
+if [[ "$TUNNEL_UNIT" == "jw-tunnel-frp.service" ]]; then
+  VPS="$(sed -n 's/^serverAddr[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$DIR/frpc.toml" | head -1)"
+  DOM="$(sed -n 's/^customDomains[[:space:]]*=[[:space:]]*\["\(.*\)"\]/\1/p' "$DIR/frpc.toml" | head -1)"
+  RPORT="$(sed -n 's/^remotePort[[:space:]]*=[[:space:]]*\([0-9]*\)/\1/p' "$DIR/frpc.toml" | head -1)"
+  echo "中转节点 : $VPS（应为境内，需自行核对归属地）"
+  if [[ -n "$DOM" ]]; then
+    echo "公网地址 : https://$DOM/  （HTTPS 需在 VPS 上配 Caddy/Nginx）"
   else
-    echo "固定域名 : https://$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('domain',''))" "$DIR/config.json")/"
+    echo "公网地址 : http://$VPS:${RPORT:-18080}/  （无 HTTPS，PWA 装不了）"
   fi
+elif [[ -z "$TUNNEL_UNIT" ]]; then
+  echo "公网访问 : 未开隧道，仅内网可用"
 fi
 echo "手动刷新 : curl -s http://127.0.0.1:$PORT/refresh"
 echo "服务状态 : systemctl status jw-site"

@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# ⚠ 已弃用（DEPRECATED）：本方案的中转节点位于境外（Cloudflare / ngrok），
+# 项目已改用境内 VPS + frp（见 deploy/frp/README-frp.md）。
+# 本文件仅作历史参考，任何流程都不会启用它；install.sh 也不会安装。
+
 # 配置 ngrok 固定域名隧道。
 #
 # 前置：

@@ -2,19 +2,24 @@
 
 把学校**内网才能访问的正方教务系统**里的课表，变成一张**任何地方都能打开、还能装成 App** 的页面。
 
-思路很简单：找一台能上内网的机器（宿舍的树莓派、实验室的 Linux、常年开机的旧笔记本都行），让它定时登录教务把课表抓下来、生成静态页面，再用隧道把页面暴露到公网。整个过程不需要学校开放任何端口，也不需要 Root 教务系统，只用你自己的账号。
+思路很简单：找一台能上内网的机器（宿舍的树莓派、实验室的 Linux、常年开机的旧笔记本都行），让它定时登录教务把课表抓下来、生成静态页面。整个过程不需要学校开放任何端口，也不需要 Root 教务系统，只用你自己的账号。
+
+要把页面给校外看，**中转节点一律用境内服务器**（或干脆只在校内访问）。项目原先用的 Cloudflare / ngrok 隧道中转节点都在境外，已全部停用，原因见「公网访问」。
 
 <img src="docs/preview.png" width="380" alt="课表页面预览：周次切换、节次时间、按课程取色的课程块">
 
 ```
-                     ┌──────────────────────────── 校园内网 ────────────────────────────┐
-                     │                                                                  │
-  手机 / 电脑  ──HTTPS──▶  Cloudflare 边缘  ──隧道──▶  内网 Linux                       │
-  (任意网络)              (trycloudflare 或          ├─ serve.py   127.0.0.1:8080      │
-                          自己的域名)                ├─ jw_client.py  ──HTTP──▶ 正方教务 │
-                                                    │   (RSA 加密登录 + 抓 JSON)  10.x.x.x│
-                                                    └─ build_site.py  生成 site.html    │
-                                                     └──────────────────────────────────┘
+方案 A · 纯内网（零境外依赖）
+  校内手机 / 电脑 ──HTTP──▶ 内网 Linux ── serve.py 127.0.0.1:8080
+
+方案 B · 境内 VPS 中转（需要校外访问时）
+                    ┌──────────────────────────── 校园内网 ────────────────────────────┐
+                    │                                                                  │
+  手机 / 电脑 ──HTTPS──▶ 境内 VPS ──frp──▶ 内网 Linux                                  │
+  (任意网络)          (frps + Caddy)        ├─ serve.py   127.0.0.1:8080                │
+                                            ├─ jw_client.py ──HTTP──▶ 正方教务 10.x.x.x │
+                                            └─ build_site.py 生成 site.html            │
+                                            └──────────────────────────────────────────┘
 ```
 
 ## 特性
@@ -41,10 +46,12 @@
 │   ├── sw.js           # Service Worker（网络优先 + 离线回落）
 │   └── gen_icon.py     # 用 Pillow 画图标
 └── deploy/
-    ├── install.sh              # 一键装 systemd 服务
+    ├── install.sh              # 一键装 systemd 服务（--frp 启用境内中转）
     ├── jw-site.service         # 常驻 Web 服务
     ├── jw-refresh.service/.timer  # 每天凌晨抓一次
-    └── jw-tunnel.service       # Cloudflare 隧道
+    ├── jw-tunnel-frp.service   # frp 境内中转隧道（推荐）
+    ├── setup-frp.sh            # 生成 frpc.toml
+    └── frp/                    # frps/frpc 配置模板与部署说明
 ```
 
 ## 快速开始
@@ -99,100 +106,102 @@ python3 serve.py               # 起服务，浏览器打开 http://127.0.0.1:80
 
 ## 公网访问
 
-`serve.py` 默认只监听 `127.0.0.1`（可用 `config.json` 的 `server.bind` 改），**不要**为了图省事改成 `0.0.0.0` 直接裸奔到公网。挑一种隧道：
+`serve.py` 默认只监听 `127.0.0.1`，**不要**为了图省事改成 `0.0.0.0` 直接裸奔到公网。
 
-### Cloudflare Tunnel（免费、自带 HTTPS，PWA 需要 HTTPS）
+先想清楚一件事：**你真的需要校外访问吗？**
 
-```bash
-# 装 cloudflared（Debian/Ubuntu）
-curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
-echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" \
-  | sudo tee /etc/apt/sources.list.d/cloudflared.list
-sudo apt update && sudo apt install -y cloudflared
+| 方案 | 需要什么 | 境外依赖 | 适用场景 |
+|---|---|---|---|
+| **A. 纯内网** | 无 | **无** | 只在校内看课表 |
+| **B. 境内 VPS + frp** | 一台国内 VPS | **无** | 需要在校外看 |
 
-./deploy/install.sh --tunnel
-sudo journalctl -u jw-tunnel -n 40 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com'
+### 方案 A：纯内网（最简单，零境外依赖）
+
+把 `config.json` 的 `server.bind` 改成 `0.0.0.0`，校内设备直接访问 `http://校内IP:8080`：
+
+```json
+"server": { "bind": "0.0.0.0", "port": 8080 }
 ```
 
-**快速隧道（`--url`）的地址每次重启都会变**，而且域名不固定。想长期用就去 Cloudflare 绑个自己的域名，改成命名隧道（named tunnel），地址就固定了——见下一节。
-
-国内网络下 `api.trycloudflare.com` 常连不上，先按 README 末尾的「隧道排障」试。
-
-### 固定域名（Cloudflare 命名隧道）
-
-需要两样东西：**一个托管在 Cloudflare 的域名**、**一个 Cloudflare 账号**（免费版够用）。
-
-**1. 在控制台建隧道（不用在机器上登录浏览器）**
-
-Zero Trust → Networks → Tunnels → Create a tunnel → 选 `Cloudflared` → 起个名字（如 `kebiao`）
-→ 复制那串 `TUNNEL_TOKEN`。
-再进这条隧道的 **Public Hostname** → Add：`Subdomain=kebiao`、`Domain=你的域名`、
-`Service=HTTP`、`URL=localhost:8080`。保存后 DNS 的 CNAME 会自动建好。
-
-**2. 把令牌写到主机上**
-
 ```bash
-./deploy/setup-named-tunnel.sh <TUNNEL_TOKEN> kebiao.你的域名
-# 会写入 tunnel.env（600）并把域名记进 config.json 的 domain 字段
+./deploy/install.sh          # 不带参数 = 不开隧道
 ```
 
-**3. 换成命名隧道**
+不装任何隧道单元，就是**零境外访问**。如果连内网 IP 都不想暴露，保持 `127.0.0.1`，用 SSH 端口转发看：
+`ssh -L 8080:127.0.0.1:8080 ubuntu@主机地址`，然后本机开 `http://127.0.0.1:8080`。
+
+> 注意：`bind=0.0.0.0` 会让同网段所有人都能看到你的课表（含姓名、班级）。建议配合防火墙只放行自己的设备。
+
+### 方案 B：境内 VPS + frp（需要校外访问时）
+
+中转节点是**你自己的境内 VPS**，链路不经过任何境外服务器。完整说明见 [`deploy/frp/README-frp.md`](deploy/frp/README-frp.md)，这里是精简版：
+
+**1) VPS 侧（境内，做一次）**
 
 ```bash
-./deploy/install.sh --named
-sudo systemctl status jw-tunnel-named --no-pager
-curl -I https://kebiao.你的域名/
+sudo mkdir -p /etc/frp
+sudo cp deploy/frp/frps.toml.example /etc/frp/frps.toml
+sudo vi /etc/frp/frps.toml     # 改 auth.token：openssl rand -hex 32
+# 安全组放行 7000/tcp（frp 控制连接）、80/443 或 8080（对外）
 ```
 
-命名隧道的地址**重启不变**，也不需要 `api.trycloudflare.com` 那套登录接口，比快速隧道稳。
-`install.sh` 会自动停用旧的 `jw-tunnel.service` 吗？不会——切换前先 `sudo systemctl disable --now jw-tunnel.service`。
+**2) 课表机装 frpc**
 
-> 只想让**校园内网**里的设备访问、不要公网入口？把 `server.bind` 改成 `0.0.0.0`，
-> 再在路由器上给这台机器做 DHCP 静态绑定（按 MAC 固定 IP），内网直接访问 `http://固定IP:8080`。
-> 想要"名字"而不是 IP，则需要一条指向内网地址的 DNS 记录（公网 DNS 解析到私有 IP 只在同一内网生效）。
+frp 官方发布在 GitHub（境外），严格环境下请走境内镜像或离线拷贝，详见上方文档。
 
-### 固定域名（ngrok，免费、不用买域名）
-
-Cloudflare 命名隧道必须有域名；ngrok 免费账号**自带 1 个固定开发域名**，注册即可用。
+**3) 生成客户端配置**
 
 ```bash
-# 1) 装 ngrok
-curl -sSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc | sudo tee /etc/apt/trusted.gpg.d/ngrok.asc >/dev/null
-echo "deb https://ngrok-agent.s3.amazonaws.com buster main" | sudo tee /etc/apt/sources.list.d/ngrok.list
-sudo apt update && sudo apt install -y ngrok
+# 有域名（推荐，可配 HTTPS）
+./deploy/setup-frp.sh <VPS_IP> <TOKEN> kb.example.com
 
-# 2) 写令牌和域名（控制台 Get Started 取 authtoken；Domains 页取固定域名）
-./deploy/setup-ngrok.sh <AUTHTOKEN> <你的固定域名>
-
-# 3) 装成服务
-./deploy/install.sh --ngrok
-sudo journalctl -u jw-tunnel-ngrok -n 30 --no-pager
+# 没域名，用 IP:端口访问（无 HTTPS，PWA 装不了）
+./deploy/setup-frp.sh <VPS_IP> <TOKEN>
 ```
 
-配置文件是 `deploy/ngrok.yml`（`setup-ngrok.sh` 会拷到项目根目录并按 `config.json` 的端口修正），关键项：
+脚本会把真实值渲染进 `frpc.toml`（600 权限、已 gitignore），并硬校验没有残留占位符。
 
-| 配置 | 值 | 说明 |
+**4) 装成服务**
+
+```bash
+./deploy/install.sh --frp
+sudo journalctl -u jw-tunnel-frp -n 30 --no-pager
+```
+
+看到 `login to server success` / `start proxy success` 即连接成功。
+
+**5) HTTPS（HTTP 模式）**
+
+PWA 安装要求 HTTPS。在 VPS 上用 Caddy / Nginx 反代到 frps 的 `vhostHTTPPort`：
+
+```caddyfile
+kb.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+> **证书也有境外依赖**：Caddy 默认向 Let's Encrypt（美国 ISRG）申请，属境外服务。
+> 要彻底零境外，改用国内云厂商的免费 DV 证书，把证书文件离线部署到 VPS，
+> 并配置成只读本地证书、不启用 ACME。
+
+### 为什么不再提供 Cloudflare / ngrok
+
+项目早期用过两种境外隧道，**已全部移除**，`install.sh` 传入 `--tunnel` / `--named` / `--ngrok` 会直接报错退出：
+
+| 原方案 | 中转节点 | 为什么弃用 |
 |---|---|---|
-| `tunnels.kebiao.proto` | `http` | ngrok 侧自动提供 HTTPS 证书 |
-| `tunnels.kebiao.addr` | `127.0.0.1:8080` | 必须与 `config.json` 的 `server.port` 一致；`serve.py` 只监听回环 |
-| `tunnels.kebiao.domain` | `${NGROK_DOMAIN}` | 占位符，来自 `ngrok.env`，不写进版本库 |
-| `agent.authtoken` | `${NGROK_AUTHTOKEN}` | 同上 |
-| `schemes` | `https` | PWA 需要 HTTPS |
+| Cloudflare quick tunnel | Cloudflare 边缘（境外） | 全程境外中转；每次启动还要访问 `api.trycloudflare.com` 领取临时域名 |
+| Cloudflare named tunnel | Cloudflare 边缘（境外） | 同上，且需要域名托管在 Cloudflare |
+| ngrok | ngrok 边缘 / AWS（境外） | 全程境外中转；安装源在 AWS S3；免费版警告页还会加载 `assets.ngrok.com` 的字体 |
 
-启动成功后日志里是这样一行（这就是公网地址的格式）：
+相关文件（`deploy/ngrok.yml`、`deploy/setup-ngrok.sh`、`deploy/jw-tunnel*.service` 等）保留在仓库里仅作历史参考，
+**不会被任何流程启用**。`install.sh` 每次运行都会顺带停用系统里残留的境外隧道单元。
 
-```
-Forwarding   https://<你的固定域名>/ -> http://127.0.0.1:8080
-```
+### 其他可选方案
 
-**免费版的三个限制**：出口流量 1 GB/月、请求 2 万次/月、访客首次访问会看到一个中间警告页（要点一下）。
-课表页每次约 20 KB，正常刷完全够用；但警告页会挡在 PWA 首次安装前面。
-
-### 其他方案
-
-- **frp / nps**：自己的 VPS 做服务端，稳定、可控，需要一点配置。
-- **Tailscale / ZeroTier**：组虚拟局域网，不暴露公网，但每台设备都得装客户端，拿不到 HTTPS 域名，PWA 装不了。
-- **nginx 反代 + 自己的域名 + 证书**：如果机器本来就有公网 IP，这是最干净的。
+- **国内商业穿透**（花生壳 / natapp / cpolar）：境内服务，不用自备 VPS；缺点是免费版限速、80/443 需备案域名、客户端闭源。
+- **nginx 反代 + 自己的域名 + 证书**：机器本来就有公网 IP 时最干净。
+- **Tailscale / ZeroTier**：组虚拟局域网不暴露公网，但每台设备都要装客户端，拿不到 HTTPS 域名，PWA 装不了；且其协调服务器在境外。
 
 ## 装成 App（PWA）
 
@@ -243,25 +252,31 @@ Forwarding   https://<你的固定域名>/ -> http://127.0.0.1:8080
 **Q：会不会被学校发现 / 封号？**
 它只是用你自己的账号、按正常流程登录并访问课表页面，频率比人手动点还低。但**风险自担**，别改刷新频率去刷屏，也别把服务分享给一堆人用。
 
-## 隧道排障（国内网络）
+## 隧道排障（frp）
 
 ```bash
-# 1. 看域名解析到哪些 IP，逐个试连通性
-getent hosts api.trycloudflare.com
-curl -sv --max-time 5 https://api.trycloudflare.com 2>&1 | tail -5
+# 1. 客户端有没有连上服务端
+sudo journalctl -u jw-tunnel-frp -n 50 --no-pager
+#    成功标志：login to server success   /   start proxy success
 
-# 2. 部分 Anycast IP 被挡，换一个能通的固定下来
-sudo cp /etc/hosts /etc/hosts.bak
-echo "104.16.231.132 api.trycloudflare.com" | sudo tee -a /etc/hosts
+# 2. VPS 的 7000 端口通不通（换成你的 VPS IP）
+nc -vz <VPS_IP> 7000
 
-# 3. 边缘节点注册走 QUIC 常被拦，强制 HTTP/2 + IPv4
-cloudflared tunnel --url http://127.0.0.1:8080 --protocol http2 --edge-ip-version 4
+# 3. 三个地方最容易填错，逐个核对
+#    frpc.toml 的 serverAddr / serverPort  ←→ VPS 上 frps.toml 的 bindAddr / bindPort
+#    frpc.toml 的 auth.token               ←→ frps.toml 的 auth.token（必须完全一致）
+#    frpc.toml 的 localPort                ←→ config.json 的 server.port（默认 8080）
 
-# 4. 成功标志：日志出现
-#    Registered tunnel connection ... location=lax01 protocol=http2
+# 4. 隧道通了但页面 502，说明 frp 连不上本地服务
+curl -s -o /dev/null -w '%{http_code}\n' --noproxy '*' http://127.0.0.1:8080/
+#    不是 200 就是 serve.py 没起或端口不一致
+
+# 5. HTTP 模式页面打不开，检查 VPS 上是否真的反代到了 vhostHTTPPort
+#    Caddy: reverse_proxy 127.0.0.1:8080     ← 8080 要和 frps.toml 的 vhostHTTPPort 一致
 ```
 
-`deploy/jw-tunnel.service` 里已经带了 `--protocol http2 --edge-ip-version 4`。
+> 旧的 Cloudflare 排障经验（`api.trycloudflare.com` 部分 Anycast IP 被挡、QUIC 被拦要改 http2）
+> 已随境外隧道一起废弃，保留在 git 历史里，不再适用。
 
 ## 安全提醒
 

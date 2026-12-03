@@ -1,0 +1,21 @@
+[Unit]
+Description=frp 境内中转隧道（jw-site → 境内 VPS）
+Documentation=https://github.com/fatedier/frp
+After=network-online.target jw-site.service
+Wants=network-online.target jw-site.service
+# 校园网抖动会触发重连，允许无限重启
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@DIR@
+# 令牌在 deploy/setup-frp.sh 渲染进 @DIR@/frpc.toml（chmod 600，已 gitignore）。
+# frp 不读环境变量，也没有 ${} 替换，所以必须渲染真实值。
+ExecStart=@FRPC@ -c @DIR@/frpc.toml
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
