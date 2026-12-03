@@ -29,10 +29,15 @@
   "_domain": "固定域名（可选）。用境内 VPS + frp 的 HTTP 模式时填，例如 kb.example.com；用 TCP 模式或纯内网则留空",
   "domain": "",
 
-  "_server": "port = 本地 HTTP 端口；bind = 监听地址（默认 127.0.0.1，仅本机；填 0.0.0.0 则内网可直接访问）；min_refresh_interval = 两次自动抓取之间的最小间隔（秒）",
+  "_server": "port = 本地 HTTP 端口；bind = 监听地址（127.0.0.1 仅本机 / 0.0.0.0 内网可访问 / ::  IPv6 双栈，校外直连用这个）；min_refresh_interval = 两次自动抓取之间的最小间隔（秒）；auth = 访问口令，bind 不是回环时强烈建议设置",
+  "_auth": "访问口令。填了 user 和 password 之后，访问页面需要输入；留空则不校验。注意 http 下口令是明文传输的",
   "server": {
     "port": 8080,
     "bind": "127.0.0.1",
-    "min_refresh_interval": 300
+    "min_refresh_interval": 300,
+    "auth": {
+      "user": "",
+      "password": ""
+    }
   }
 }

@@ -34,8 +34,15 @@ DEFAULTS = {
     "domain": "",
     "term": {"start": "", "weeks": 20},
     "periods": DEFAULT_PERIODS,
-    # bind = 监听地址。默认只监听本机（安全）；要让内网设备直接访问改成 0.0.0.0
-    "server": {"port": 8080, "min_refresh_interval": 300, "bind": "127.0.0.1"},
+    # bind = 监听地址。默认只监听本机（安全）；要让内网设备直接访问改成 0.0.0.0；
+    #        要 IPv6 双栈直连改成 "::"
+    # auth = 访问口令，留空不校验。一旦 bind 不是回环地址就强烈建议设置
+    "server": {
+        "port": 8080,
+        "min_refresh_interval": 300,
+        "bind": "127.0.0.1",
+        "auth": {"user": "", "password": ""},
+    },
 }
 
 
@@ -52,6 +59,11 @@ def load_config(require_credentials=False):
     merged.update(cfg)
     merged["term"] = {**DEFAULTS["term"], **cfg.get("term", {})}
     merged["server"] = {**DEFAULTS["server"], **cfg.get("server", {})}
+    # auth 是嵌套字典，单独合并，避免只填 user 时把 password 默认值冲掉
+    merged["server"]["auth"] = {
+        **DEFAULTS["server"]["auth"],
+        **(cfg.get("server", {}).get("auth") or {}),
+    }
 
     if not merged.get("base_url"):
         sys.exit("config.json 里缺少 base_url（教务系统首页地址）")
